@@ -33,6 +33,7 @@ import {
   type X402PaymentAttempt,
 } from './x402-payment-attempts.ts'
 import { registerWorldCheckoutRoutes } from './world-checkout-routes.ts'
+import { CONNECTOR_LISTING_FEE_NEXT_STEP, CONNECTOR_LISTING_FEE_NOTE } from './market-facts.ts'
 import { dateIsPast, upstreamStatus } from './world-route-shared.ts'
 import {
   ACTIVE_WORLD_DRAFT_EXPIRY,
@@ -346,7 +347,10 @@ export function registerWorldRoutes(app: Hono, config: WorldRouteConfig) {
       if (x402Payment) {
         feeTx = x402Payment.transaction
       } else if (!paymentHeader && !parsed.fee_tx_hash && !directFee) {
-        return challenge402(c, feeRequirements, 'world listing costs $1 USDC — pay via x402 or include fee_tx_hash')
+        return challenge402(c, feeRequirements, 'world listing costs $1 USDC — pay via x402 or include fee_tx_hash', {
+          note: `world listing costs $1 USDC. ${CONNECTOR_LISTING_FEE_NOTE}`,
+          nextStep: CONNECTOR_LISTING_FEE_NEXT_STEP,
+        })
       } else if (paymentHeader) {
         const settled = await settleX402(paymentHeader, feeRequirements, x402Operation)
         if (settled.status !== 'verified') {

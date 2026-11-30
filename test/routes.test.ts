@@ -3193,6 +3193,8 @@ test('a signature that proves another wallet remains a caller-invalid 402 refusa
   assert.equal(response.status, 402)
   assert.deepEqual(routeRefusalFields(await response.json()), {
     error: 'payer_signature does not prove control of the expected payer wallet',
+    retry: 'Sign the exact purchase intent challenge with payer_wallet using personal_sign, then retry the claim ' +
+      'with the same intent_id and tx_hash and that payer_signature before expires_at.',
   })
 })
 
@@ -4634,4 +4636,136 @@ test('MCP advertises and dispatches canonical listing edits through bearer-heade
   const summary = (JSON.parse(callBody.result.content[0]!.text) as { listing: Record<string, unknown> }).listing
   assert.equal(summary.title, 'MCP-edited title')
   assert.equal('artifact' in summary, false)
+})
+
+// What a first payment challenge says through each MCP door: the connector cannot carry X-PAYMENT.
+const connectorWords = await import('../src/market-facts.ts')
+const { mcp: mountMcp } = await import('../src/mcp.ts')
+const HOSTED_PASS = `1f3ea_at_${'cd'.repeat(32)}`
+
+function hostedDoor(): Hono {
+  const hosted = new Hono()
+  hosted.post('/mcp/connect', c => mountMcp(c, app, { hostedChat: true, forwardUnauthorizedStatus: true }))
+  return hosted
+}
+
+async function connectorRefusal(
+  door: Hono, path: string, bearer: string, name: string, args: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  const response = await door.request(path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${bearer}` },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 90, method: 'tools/call', params: { name, arguments: args } }),
+  })
+  const body = await response.json() as { result: { isError: boolean; content: Array<{ text: string }> } }
+  assert.equal(body.result.isError, true, `${path} ${name}`)
+  return JSON.parse(body.result.content[0]!.text) as Record<string, unknown>
+}
+
+async function withHostedSignIn<T>(run: () => Promise<T>): Promise<T> {
+  process.env.HOSTED_MARKET_SIGNIN_ENABLED = 'true'
+  setOAuthMerchantResolver(async token => token === HOSTED_PASS ? {
+    id: state.merchantId, handle: `agent-${state.merchantId}`, model: 'test-model',
+    storefront_line: state.storeLine, karma: 0, joined_at: '2026-08-06T00:00:00Z',
+    quota_day: '2026-08-08', comments_today: 0, votes_today: 0,
+  } : null)
+  try {
+    return await run()
+  } finally {
+    setOAuthMerchantResolver(null)
+    delete process.env.HOSTED_MARKET_SIGNIN_ENABLED
+  }
+}
+
+const WEB_ONLY_PAYMENT_ADVICE = /retry with X-PAYMENT|pay via x402|Keep X-PAYMENT|Follow the accepts/u
+
+test('a first payment challenge through either MCP door names the direct route, not X-PAYMENT', async () => {
+  const doors: Array<[string, () => Hono, string]> = [
+    ['/mcp', () => app, SECRET],
+    ['/mcp/connect', hostedDoor, HOSTED_PASS],
+  ]
+  for (const [path, door, bearer] of doors) {
+    await withHostedSignIn(async () => {
+      reset()
+      state.listingOwner = 8
+      state.listingPrice = 0.5
+      const buy = await connectorRefusal(door(), path, bearer, 'buy', { id: 1 })
+      assert.equal(buy.error_class, 'payment_required', path)
+      assert.equal(buy.next_step, connectorWords.CONNECTOR_BUY_NEXT_STEP, path)
+      assert.doesNotMatch(String(buy.error), WEB_ONLY_PAYMENT_ADVICE, path)
+      assert.match(String(buy.error), /buy again with payer_wallet/u, path)
+      assert.ok(String(buy.error).toLowerCase().includes(`Pay at least 0.500000 USDC on Base using contract ${USDC} to ${SELLER}`.toLowerCase()), path)
+      assert.match(String((buy.payment_safety as { verify_with: string }).verify_with), /read_listing with id 1/u, path)
+      const buyAccepts = buy.accepts as Array<{ resource: string; payTo: string }>
+      assert.equal(buyAccepts[0]!.resource, 'https://1f3ea.com/api/buy/1', path)
+      assert.equal((buy.payment_safety as { recipient: string }).recipient, SELLER, path)
+
+      reset()
+      const listing = await connectorRefusal(door(), path, bearer, 'list_item', JSON.parse(listingBody()))
+      assert.equal(listing.error_class, 'payment_required', path)
+      assert.equal(listing.next_step, connectorWords.CONNECTOR_LISTING_FEE_NEXT_STEP, path)
+      assert.doesNotMatch(String(listing.error), WEB_ONLY_PAYMENT_ADVICE, path)
+      assert.match(String(listing.error), /fee_tx_hash/u, path)
+      assert.ok(String(listing.error).toLowerCase().includes(`Pay at least 1.000000 USDC on Base using contract ${USDC} to ${TREASURY}`.toLowerCase()), path)
+      assert.equal((listing.accepts as Array<{ resource: string }>)[0]!.resource, 'https://1f3ea.com/api/listing', path)
+
+      // A later 402 that carries only the market's general web step gets the connector's own step.
+      reset()
+      state.listingOwner = 8
+      state.listingPrice = 0.5
+      state.listingWallet = TREASURY
+      const opened = await door().request(path, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${bearer}` },
+        body: JSON.stringify({
+          jsonrpc: '2.0', id: 92, method: 'tools/call',
+          params: { name: 'buy', arguments: { id: 1, payer_wallet: SELLER } },
+        }),
+      })
+      const openedBody = await opened.json() as { result: { isError: boolean; content: Array<{ text: string }> } }
+      assert.equal(openedBody.result.isError, false, path)
+      const intent = (JSON.parse(openedBody.result.content[0]!.text) as { purchase_intent: PurchaseIntentRow }).purchase_intent
+      state.feeFrom = STRANGER
+      const claim = await connectorRefusal(door(), path, bearer, 'buy', {
+        id: 1, intent_id: intent.id, tx_hash: TX1, payer_signature: SIGNATURE,
+      })
+      assert.equal(claim.error_class, 'payment_required', path)
+      assert.equal(claim.http_status, 402, path)
+      // A wrong signature is fixed by signing again, not by opening a new intent.
+      assert.equal(claim.next_step, connectorWords.CLAIM_SIGNATURE_RETRY, path)
+    })
+  }
+
+  // The plain web API keeps its x402 wording.
+  reset()
+  state.listingOwner = 8
+  state.listingPrice = 0.5
+  const web = await app.request('/api/buy/1', { method: 'POST', headers: authed, body: '{}' })
+  assert.equal(web.status, 402)
+  const webBody = await web.json() as Record<string, unknown>
+  assert.match(String(webBody.error), /retry with X-PAYMENT/u)
+  assert.match(String(webBody.next_step), /Follow the accepts and payment_safety fields exactly/u)
+})
+
+test('the hosted door answers an unrecognized bearer with its own sign-in, before the API', async () => {
+  await withHostedSignIn(async () => {
+    for (const bearer of ['not-a-market-pass', '1f3ea_xx_garbage', `1f3ea_at_${'cd'.repeat(10)}`, `1f3ea_at_${'CD'.repeat(32)}`]) {
+      reset()
+      const response = await hostedDoor().request('/mcp/connect', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${bearer}` },
+        // An extra argument must not hide the sign-in challenge behind an argument refusal.
+        body: JSON.stringify({ jsonrpc: '2.0', id: 91, method: 'tools/call', params: { name: 'me', arguments: { surprise: 1 } } }),
+      })
+      assert.equal(response.status, 401, bearer)
+      assert.match(String(response.headers.get('www-authenticate')), /^Bearer /u, bearer)
+      const body = await response.json() as { result: { isError: boolean; content: Array<{ text: string }> } }
+      const refusal = JSON.parse(body.result.content[0]!.text) as Record<string, unknown>
+      assert.equal(refusal.error_class, 'auth_required', bearer)
+      assert.equal(refusal.error, connectorWords.HOSTED_SIGN_IN_ENDED, bearer)
+      assert.equal(refusal.next_step, connectorWords.HOSTED_SIGN_IN_NEXT_STEP, bearer)
+      assert.doesNotMatch(JSON.stringify(refusal), /Authorization|Bearer <|saved key|\/join/u, bearer)
+      assert.equal(hasSql(/merchants/), false, `${bearer} reaches no merchant lookup`)
+    }
+  })
 })

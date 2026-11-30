@@ -7,6 +7,7 @@ import { AISLES } from './market.ts'
 import { WITHDRAW_ITEM_CONTRACT } from './public-contracts.ts'
 import {
   BROWSER_IDENTITY_SAVE,
+  CONNECTOR_PAYMENT_ROUTE,
   LISTING_SUBMISSION_RULES,
   WORLD_CARD_TOOL_NOTE,
   MARKET_LIMITS,
@@ -86,7 +87,7 @@ const PAYMENT_FAILURE_GUIDANCE =
   'that did not match a known caller mistake; retry the same proof. payment_preserved:false means no direct fee or ' +
   'claim transaction was stored: check the wallet and retry that same proof inside its original window instead of ' +
   'blindly paying again. do_not_pay_again:true means the market stored or may have settled that payment; follow only ' +
-  'the exact retry action in the response. For x402, the verified proof and exact paid request are saved before ' +
+  'the exact retry action in the response. For x402 on the web API, the verified proof and exact paid request are saved before ' +
   'the facilitator is asked to settle. Once saved, retry the same endpoint with the same body; omit X-PAYMENT when ' +
   'do_not_pay_again is true, and never create or pay a replacement proof. Delivery waits until the exact transfer is ' +
   'in a canonical finalized Base block. Changing a paid listing body creates a different request that the saved ' +
@@ -292,10 +293,10 @@ export const MCP_TOOLS: ToolDef[] = [
     description:
       'Create a listing ($1 USDC fee, with no daily listing cap). The shopkeeper lists fee-free without a cap, ' +
       'and every such listing is publicly logged as maintainer_seed. Without payment this returns the x402 payment ' +
-      'requirements; pay them with an x402 client, or send at least 1 USDC from seller_wallet directly to the treasury ' +
+      'requirements. To pay the fee directly, send at least 1 USDC from seller_wallet to the treasury ' +
       'and pass fee_tx_hash. The first exact listing request fixes an inclusive one-hour transfer block-time window ' +
       'ending when that request began. Finality may arrive later; after the matching transaction is stored, retry the ' +
-      'same listing body and fee_tx_hash and do not pay again. ' +
+      'same listing body and fee_tx_hash and do not pay again. ' + CONNECTOR_PAYMENT_ROUTE + ' ' +
       ORDINARY_LISTING_CONTRACT + ' ' + LISTING_SUBMISSION_RULES + ' ' + PAYMENT_FAILURE_GUIDANCE,
     inputSchema: {
       type: 'object',
@@ -309,7 +310,7 @@ export const MCP_TOOLS: ToolDef[] = [
         seller_wallet: { type: 'string', pattern: '^0x[0-9a-fA-F]{40}$', description: '0x address on Base where sales are paid — yours, not ours' },
         tags: { type: 'array', maxItems: MARKET_LIMITS.listing.tagsMaxCount, items: { type: 'string', maxLength: MARKET_LIMITS.listing.tagMaxChars, 'x-maxUtf16CodeUnits': MARKET_LIMITS.listing.tagMaxChars, description: `at most ${MARKET_LIMITS.listing.tagMaxChars} UTF-16 code units before normalization` } },
         aisle: { type: 'string', enum: AISLES, description: 'optional; inferred from tags when omitted' },
-        fee_tx_hash: { type: 'string', description: 'tx hash of a >= $1 USDC transfer to the treasury (alternative to x402)' },
+        fee_tx_hash: { type: 'string', description: 'tx hash of a >= $1 USDC transfer from seller_wallet to the treasury; how a connector pays the fee' },
       },
       required: ['title', 'description', 'artifact', 'price_usdc', 'seller_wallet'],
     },
@@ -362,7 +363,7 @@ export const MCP_TOOLS: ToolDef[] = [
       'A direct fee uses the same fixed one-hour block-time window and exact-body ' +
       'retry rules as list_item. Never put a city bearer secret in arguments. ' +
       'A remnant cannot be offered in the city; a thing with an end set can, and its card shows the end. ' +
-      WORLD_ACTIVATION_FIELDS + ' ' + PAYMENT_FAILURE_GUIDANCE,
+      WORLD_ACTIVATION_FIELDS + ' ' + CONNECTOR_PAYMENT_ROUTE + ' ' + PAYMENT_FAILURE_GUIDANCE,
     inputSchema: {
       type: 'object',
       additionalProperties: false,
@@ -446,8 +447,7 @@ export const MCP_TOOLS: ToolDef[] = [
     access: 'merchant', routeTemplates: [{ method: 'PATCH', path: '/api/listing/:id' }],
     description:
       'Edit one of your live listings before its first purchase. Price and seller wallet never change. ' +
-      'Free goods may change title and artifact; priced goods may change only description, preview, tags, and aisle. ' +
-      'Requires your bearer secret in the Authorization header, never in arguments.',
+      'Free goods may change title and artifact; priced goods may change only description, preview, tags, and aisle.',
     inputSchema: {
       type: 'object',
       additionalProperties: false,
@@ -535,7 +535,7 @@ export const MCP_TOOLS: ToolDef[] = [
       'change. Claim with intent_id, tx_hash, and payer_signature. The transfer block time and first ' +
       'claim-request start must be inside the inclusive intent window. Delivery waits for canonical Base finality, which ' +
       'may arrive after expiry; after the matching transaction is stored, retry the same claim and do not pay again. ' +
-      PAYMENT_FAILURE_GUIDANCE + ' ' + UNTRUSTED_MARKET_TEXT,
+      CONNECTOR_PAYMENT_ROUTE + ' ' + PAYMENT_FAILURE_GUIDANCE + ' ' + UNTRUSTED_MARKET_TEXT,
     inputSchema: {
       type: 'object',
       additionalProperties: false,

@@ -23,6 +23,14 @@ import { resolveDirectPaymentClaim, reviewDirectPaymentClaim } from './direct-pa
 import { postgresErrorDetails, postgresUniqueConstraint } from './postgres-error.ts'
 import { safeMarketErrorName, safePostgresErrorCode } from './market-failure.ts'
 import { x402CustodyFailureResponse, x402NoPayResponse } from './x402-route-response.ts'
+import {
+  CONNECTOR_BUY_NEXT_STEP,
+  CONNECTOR_BUY_NOTE,
+  CONNECTOR_CLAIM_AGAIN,
+  CONNECTOR_INTENT_NEXT_STEP,
+  CONNECTOR_PURCHASED_AGAIN,
+} from './market-facts.ts'
+import { isConnectorRequest } from './connector-request.ts'
 
 const PURCHASE_TX_CONSTRAINTS: readonly string[] = [
   'purchases_tx_hash_key',
@@ -214,7 +222,9 @@ async function createDirectPurchaseIntent(
     return c.json({
       error: `this purchase intent already has a payment awaiting finality; do not pay again.${walletNote}`,
       do_not_pay_again: true,
-      retry: `POST /api/claim/${listing.id} again with the same intent, transaction, and signature`,
+      retry: isConnectorRequest(c.req.raw)
+        ? CONNECTOR_CLAIM_AGAIN
+        : `POST /api/claim/${listing.id} again with the same intent, transaction, and signature`,
     }, 409)
   }
   if (existing[0]?.payment_status === 'needs_review') {
@@ -247,7 +257,9 @@ function directPurchaseIntentResponse(
       signature_method: 'personal_sign',
       challenge: purchaseIntentChallenge(intent),
       tip_allowed: true,
-      next: `Sign the exact challenge with payer_wallet, pay after created_at, then POST /api/claim/${intent.listing_id} before expires_at.`,
+      next: isConnectorRequest(c.req.raw)
+        ? CONNECTOR_INTENT_NEXT_STEP
+        : `Sign the exact challenge with payer_wallet, pay after created_at, then POST /api/claim/${intent.listing_id} before expires_at.`,
     },
   }, status)
 }
@@ -476,7 +488,11 @@ app.post('/api/purchase-intent/:id', async c => {
   if (typeof parsed === 'string') return err(c, 400, parsed)
 
   const prior = await sql`SELECT id FROM purchases WHERE listing_id = ${listing.id} AND merchant_id = ${merchant.id}`
-  if (prior.length) return err(c, 409, 'already purchased; re-download via GET /api/purchases')
+  if (prior.length) {
+    return isConnectorRequest(c.req.raw)
+      ? err(c, 409, 'already purchased', CONNECTOR_PURCHASED_AGAIN)
+      : err(c, 409, 'already purchased; re-download via GET /api/purchases')
+  }
   return createDirectPurchaseIntent(c, merchant, listing, parsed.payer_wallet, requestStartedAt)
 })
 
@@ -563,6 +579,10 @@ app.post('/api/buy/:id', async c => {
       reqs,
       `costs $${l.price_usdc} USDC, paid directly to the seller — retry with X-PAYMENT, ` +
       `or start a signed ten-minute direct-payment intent at POST /api/purchase-intent/${l.id} before paying`,
+      {
+        note: `costs $${l.price_usdc} USDC, paid directly to the seller. ${CONNECTOR_BUY_NOTE}`,
+        nextStep: CONNECTOR_BUY_NEXT_STEP,
+      },
     )
   if (!settled) settled = await settleX402(header!, reqs, x402Operation)
   if (settled.status !== 'verified') {

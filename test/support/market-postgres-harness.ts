@@ -74,6 +74,8 @@ export const harnessState = {
   cityOfferReached: null as (() => void) | null,
   cityOfferResponseGate: null as Promise<void> | null,
   authorizationNonce: null as string | null,
+  // The wallet the fake ecrecover returns for any personal_sign signature.
+  signerWallet: BUYER_WALLET,
 }
 
 export function connectedDatabase(): Pool {
@@ -224,6 +226,7 @@ export function sha256(value: string): string {
 
 export async function resetAndSeed(): Promise<void> {
   harnessState.authorizationNonce = null
+  harnessState.signerWallet = BUYER_WALLET
   harnessState.cityOfferReached = null
   harnessState.cityOfferResponseGate = null
   harnessState.currentBlockNumber = 0x100n
@@ -394,7 +397,7 @@ const rpcFetch = (async (input: string | URL | Request, init?: RequestInit) => {
     const call = body.params?.[0] as { to?: unknown } | undefined
     const target = String(call?.to ?? '').toLowerCase()
     const result = target === '0x0000000000000000000000000000000000000001'
-      ? word(BUYER_WALLET)
+      ? word(harnessState.signerWallet)
       : '0x0'
     return json({ jsonrpc: '2.0', id: body.id, result })
   }

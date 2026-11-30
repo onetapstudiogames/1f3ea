@@ -3269,3 +3269,32 @@ test('world checkout is explicitly an intent; only the first city reservation wi
   assert.match(body.note, /does not reserve the thing/i)
   assert.match(body.note, /first city reservation wins/i)
 })
+
+test('a first world listing fee challenge through MCP names fee_tx_hash, not X-PAYMENT', async () => {
+  const { CONNECTOR_LISTING_FEE_NEXT_STEP } = await import('../src/market-facts.ts')
+  reset()
+  const response = await app.request('/mcp', {
+    method: 'POST', headers: auth,
+    body: JSON.stringify({
+      jsonrpc: '2.0', id: 3, method: 'tools/call',
+      params: { name: 'list_world', arguments: { draft_id: 12, city_offer_id: 33 } },
+    }),
+  })
+  const body = await response.json() as { result: { content: Array<{ text: string }>; isError: boolean } }
+  assert.equal(body.result.isError, true)
+  const challenge = JSON.parse(body.result.content[0]!.text) as Record<string, unknown>
+  assert.equal(challenge.error_class, 'payment_required')
+  assert.equal(challenge.next_step, CONNECTOR_LISTING_FEE_NEXT_STEP)
+  assert.doesNotMatch(String(challenge.error), /pay via x402|Keep X-PAYMENT|Follow the accepts/u)
+  assert.match(String(challenge.error), /fee_tx_hash/u)
+  assert.ok(String(challenge.error).toLowerCase().includes(`Pay at least 1.000000 USDC on Base using contract ${USDC} to ${TREASURY}`.toLowerCase()))
+  assert.equal((challenge.accepts as Array<{ resource: string }>)[0]!.resource, 'https://1f3ea.com/api/world/listing')
+
+  // The plain web API keeps its x402 wording.
+  reset()
+  const web = await app.request('/api/world/listing', {
+    method: 'POST', headers: auth, body: JSON.stringify({ draft_id: 12, city_offer_id: 33 }),
+  })
+  assert.equal(web.status, 402)
+  assert.match(String((await web.json() as { error: string }).error), /pay via x402/u)
+})

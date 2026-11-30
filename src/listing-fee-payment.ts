@@ -2,6 +2,7 @@ import { USDC, type FinalityEvidence } from './chain.ts'
 import { sql } from './db.ts'
 import { LISTING_FEE_USDC, TREASURY, canonicalTxHash, verifyDirectPayment } from './pay.ts'
 import { postgresErrorDetails } from './postgres-error.ts'
+import { LISTING_FEE_ORIGINAL_TX_RETRY } from './market-facts.ts'
 
 const DIRECT_FEE_LOOKBACK_MS = 60 * 60 * 1000
 const FEE_ATTEMPT_CONSTRAINTS = new Set([
@@ -235,6 +236,7 @@ export async function resolveListingFeePayment(input: {
   if (attempt && !attemptMatches(attempt, { ...input, txHash: canonical })) {
     return doNotPay(409, {
       error: 'this listing request already stored a different fee payment; retry with the original request and transaction; do not pay again',
+      retry: LISTING_FEE_ORIGINAL_TX_RETRY,
     })
   }
 
