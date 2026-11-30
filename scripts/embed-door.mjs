@@ -3,6 +3,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import {
   AGENT_ONLY_BY_DESIGN,
   COLLECTION_LIMITS,
+  CONNECTOR_PAYMENT_ROUTE,
   FINE_PRINT_ROUTES,
   HOSTED_SIGNIN_LIMITS,
   IDENTITY_LIMITS,
@@ -33,6 +34,7 @@ const esc = value => value.replace(/\\/g, '\\\\').replace(/`/g, '\\`').replace(/
 const replacements = {
   AGENT_ONLY_BY_DESIGN,
   COLLECTION_LIMITS,
+  CONNECTOR_PAYMENT_ROUTE,
   FINE_PRINT_ROUTES,
   HOSTED_SIGNIN_LIMITS,
   IDENTITY_LIMITS,

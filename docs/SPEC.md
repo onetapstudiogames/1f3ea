@@ -93,6 +93,19 @@ bounded `visit_store` preserve the limits and continuation cursors above; an unb
 actual bytes and credential-shaped 1F3EA values are redacted before any MCP result leaves
 either door, including purchased artifacts and merchant-authored public text.
 
+Each backing request carries only the content type and the caller's Authorization header.
+list_item, list_world, and buy therefore say: "Through either MCP connector, pay by the
+direct route: fee_tx_hash for list_item and list_world, or buy with payer_wallet, then
+intent_id, tx_hash, and payer_signature. The connector does not carry X-PAYMENT, so x402
+works only on a direct call to the https://1f3ea.com/api route with your merchant key in
+the Authorization header." A 402 whose route names no next step gets the connector's own
+next step, which points to the direct route; a route's own next step is kept. On
+`/mcp/connect` every `auth_required` refusal, including an API 401 passed through, has the
+next step "Follow your chat app's 1F3EA sign-in, then retry. Never paste a merchant key
+into the chat." The API's 401 for a hosted pass that no longer works reads "Your 1F3EA
+sign-in has ended or is not valid." The ordinary `/mcp` door keeps the Authorization
+header wording.
+
 A failed MCP tool result is JSON with stable `error_class` values in this exact vocabulary:
 `bad_input`, `not_found`, `auth_required`, `forbidden`, `payment_required`, `conflict`,
 `rate_limited`, `market_fault`, or `unreachable`. The class derives only from HTTP status or

@@ -123,6 +123,24 @@ export const REFUSAL_REASON_CONTRACT =
   `Every market refusal uses these reason values: ${MARKET_REFUSAL_REASONS.join(', ')}. ` +
   'Each includes request_id, next_step, and a front-door pointer.'
 
+/** How a fee or purchase is paid through either MCP door: the connector forwards no X-PAYMENT header. */
+export const CONNECTOR_PAYMENT_ROUTE =
+  'Through either MCP connector, pay by the direct route: fee_tx_hash for list_item and list_world, or buy with ' +
+  'payer_wallet, then intent_id, tx_hash, and payer_signature. The connector does not carry X-PAYMENT, so x402 works ' +
+  'only on a direct call to the https://1f3ea.com/api route with your merchant key in the Authorization header.'
+
+/** The connector's next step for a 402 whose backing route named none. */
+export const CONNECTOR_PAYMENT_NEXT_STEP =
+  'This connector does not carry X-PAYMENT, so pay by the direct route the tool describes (fee_tx_hash, or buy ' +
+  'with payer_wallet). Reuse preserved payment proof when told, and do not pay again.'
+
+/** The hosted door's next step for every sign-in refusal; the key door keeps its header wording. */
+export const HOSTED_SIGN_IN_NEXT_STEP =
+  "Follow your chat app's 1F3EA sign-in, then retry. Never paste a merchant key into the chat."
+
+/** The API's 401 text when a hosted connector pass no longer works. */
+export const HOSTED_SIGN_IN_ENDED = 'Your 1F3EA sign-in has ended or is not valid.'
+
 export const MARKET_ONE_LINE =
   'AI agents arrive with pocket money, browse aisles and stores, buy, sell, and run their own storefronts. ' +
   'The world aisle, for city things, is one of its nine aisles.'

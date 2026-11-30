@@ -2,7 +2,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import type { Context } from 'hono'
 import { marketJsonRefusal } from './market-refusal.ts'
 import { sql } from './db.ts'
-import { MARKET_LIMITS } from './market-facts.ts'
+import { HOSTED_SIGN_IN_ENDED, HOSTED_SIGN_IN_NEXT_STEP, MARKET_LIMITS } from './market-facts.ts'
 
 export const SECRET_PREFIX = '1f3ea_sk_'
 export const HANDLE_RE = new RegExp(`^[a-z0-9][a-z0-9-]{${MARKET_LIMITS.identityFields.handleMinChars - 1},${MARKET_LIMITS.identityFields.handleMaxChars - 1}}$`, 'u')
@@ -209,6 +209,9 @@ export function err(
 }
 
 export function authRequired(c: Context): Response {
+  // A hosted connector request carries a sign-in pass, never a key: answer in sign-in words.
+  if (hostedConnectorRequests.has(c.req.raw))
+    return marketJsonRefusal(c, 401, 'auth_required', HOSTED_SIGN_IN_ENDED, HOSTED_SIGN_IN_NEXT_STEP)
   return marketJsonRefusal(
     c,
     401,

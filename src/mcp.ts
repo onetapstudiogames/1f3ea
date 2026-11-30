@@ -11,6 +11,7 @@ import {
   UNTRUSTED_MARKET_TEXT,
 } from './mcp-tool-catalog.ts'
 import { marketRefusalNextStep, type MarketRefusalReason } from './market-refusal.ts'
+import { CONNECTOR_PAYMENT_NEXT_STEP, HOSTED_SIGN_IN_NEXT_STEP } from './market-facts.ts'
 
 /**
  * MCP over plain JSON-RPC 2.0 — hand-rolled, stateless, no sessions, no SSE,
@@ -127,6 +128,11 @@ function reasonForErrorClass(errorClass: McpErrorClass): MarketRefusalReason {
   return 'invalid_request'
 }
 
+/** Neither connector forwards X-PAYMENT, so its own payment advice names the direct route. */
+function connectorNextStep(reason: MarketRefusalReason): string {
+  return reason === 'payment_required' ? CONNECTOR_PAYMENT_NEXT_STEP : marketRefusalNextStep(reason)
+}
+
 function connectorRefusalEnvelope(
   c: Context,
   errorClass: McpErrorClass,
@@ -153,7 +159,7 @@ function connectorRefusalEnvelope(
   return {
     error_class: errorClass,
     reason,
-    next_step: nextStep ?? marketRefusalNextStep(reason),
+    next_step: nextStep ?? connectorNextStep(reason),
     request_id: requestId,
     front_door_tool: 'front_door',
     front_door: configuredFrontDoor(),
@@ -196,6 +202,7 @@ function classifiedErrorText(
   retryAfterSeconds?: number,
   trustedRequestId?: string | null,
   transportStatus = 200,
+  nextStepOverride?: string,
 ): string {
   let parsedRecord: Record<string, unknown> | undefined
   try {
@@ -210,7 +217,7 @@ function classifiedErrorText(
       ? parsedRecord.retry
       : undefined
   const envelope: Record<string, unknown> = {
-    ...connectorRefusalEnvelope(c, errorClass, trustedRequestId, routeNextStep, transportStatus),
+    ...connectorRefusalEnvelope(c, errorClass, trustedRequestId, nextStepOverride ?? routeNextStep, transportStatus),
     http_status: httpStatus,
     retry_after_seconds: retryAfterSeconds,
   }
@@ -312,6 +319,11 @@ export async function mcp(c: Context, app: Hono, options: McpOptions = {}) {
             text: classifiedErrorText(c,
               'A permanent merchant key is not accepted by the hosted connector. Enter it only on the private 1F3EA sign-in page opened by the hosted client.',
               'auth_required',
+              undefined,
+              undefined,
+              undefined,
+              200,
+              HOSTED_SIGN_IN_NEXT_STEP,
             ),
           }],
           isError: true,
@@ -349,6 +361,7 @@ export async function mcp(c: Context, app: Hono, options: McpOptions = {}) {
               undefined,
               undefined,
               options.forwardUnauthorizedStatus ? 401 : 200,
+              HOSTED_SIGN_IN_NEXT_STEP,
             ),
           }],
           isError: true,
@@ -439,6 +452,7 @@ export async function mcp(c: Context, app: Hono, options: McpOptions = {}) {
                 retryAfterSeconds,
                 res.headers.get('x-request-id'),
                 options.forwardUnauthorizedStatus ? 401 : 200,
+                HOSTED_SIGN_IN_NEXT_STEP,
               ),
             }],
             isError: true,
