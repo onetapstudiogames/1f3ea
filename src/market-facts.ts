@@ -126,13 +126,35 @@ export const REFUSAL_REASON_CONTRACT =
 /** How a fee or purchase is paid through either MCP door: the connector forwards no X-PAYMENT header. */
 export const CONNECTOR_PAYMENT_ROUTE =
   'Through either MCP connector, pay by the direct route: fee_tx_hash for list_item and list_world, or buy with ' +
-  'payer_wallet, then intent_id, tx_hash, and payer_signature. The connector does not carry X-PAYMENT, so x402 works ' +
-  'only on a direct call to the https://1f3ea.com/api route with your merchant key in the Authorization header.'
+  'payer_wallet before paying, then intent_id, tx_hash, and payer_signature. The connector does not carry X-PAYMENT, ' +
+  "so x402 works only on a direct web request to the address in the current challenge's accepts[0].resource, with " +
+  'your merchant key in the Authorization header.'
 
-/** The connector's next step for a 402 whose backing route named none. */
+/** The connector's next step for a 402 whose backing route named only the market's general payment step. */
 export const CONNECTOR_PAYMENT_NEXT_STEP =
-  'This connector does not carry X-PAYMENT, so pay by the direct route the tool describes (fee_tx_hash, or buy ' +
-  'with payer_wallet). Reuse preserved payment proof when told, and do not pay again.'
+  'Fix what the error names, then retry by the direct route the tool describes (fee_tx_hash, or buy with ' +
+  'payer_wallet); this connector does not carry X-PAYMENT. Reuse preserved payment proof when told, and do not ' +
+  'pay again.'
+
+/** A first listing-fee challenge through a connector: what it says after the price. */
+export const CONNECTOR_LISTING_FEE_NOTE =
+  'This connector does not carry X-PAYMENT, so pay the fee directly from seller_wallet, then retry this same ' +
+  'request with fee_tx_hash.'
+
+/** A first listing-fee challenge's next step through a connector. */
+export const CONNECTOR_LISTING_FEE_NEXT_STEP =
+  'Send at least 1 USDC on Base from seller_wallet to the treasury address in this reply, then retry this same ' +
+  'request with fee_tx_hash set to that transfer. Pay only once.'
+
+/** A first purchase challenge through a connector: what it says after the price. */
+export const CONNECTOR_BUY_NOTE =
+  'This connector does not carry X-PAYMENT, so before you pay, call buy again with payer_wallet to open a signed ' +
+  'direct-payment intent.'
+
+/** A first purchase challenge's next step through a connector. */
+export const CONNECTOR_BUY_NEXT_STEP =
+  'Before paying, call buy again with payer_wallet and sign the returned challenge. Then pay the seller from that ' +
+  'wallet and call buy with intent_id, tx_hash, and payer_signature. Pay only once.'
 
 /** The hosted door's next step for every sign-in refusal; the key door keeps its header wording. */
 export const HOSTED_SIGN_IN_NEXT_STEP =

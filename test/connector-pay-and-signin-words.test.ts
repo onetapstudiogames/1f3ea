@@ -6,12 +6,17 @@ import { readFileSync } from 'node:fs'
 import { Hono } from 'hono'
 import { authRequired } from '../src/core.ts'
 import {
+  CONNECTOR_BUY_NEXT_STEP,
+  CONNECTOR_BUY_NOTE,
+  CONNECTOR_LISTING_FEE_NEXT_STEP,
+  CONNECTOR_LISTING_FEE_NOTE,
   CONNECTOR_PAYMENT_NEXT_STEP,
   CONNECTOR_PAYMENT_ROUTE,
   HOSTED_SIGN_IN_ENDED,
   HOSTED_SIGN_IN_NEXT_STEP,
 } from '../src/market-facts.ts'
 import { mcp, type McpOptions } from '../src/mcp.ts'
+import { marketRefusalNextStep } from '../src/market-refusal.ts'
 import { MCP_TOOLS } from '../src/mcp-tool-catalog.ts'
 
 const ACCESS_TOKEN = `1f3ea_at_${'cd'.repeat(32)}`
@@ -55,9 +60,13 @@ test('the hosted door never tells a chat app to send a merchant key, on every si
   const permanentKey = await callTool(hosted, 'me', {}, `Bearer ${PERMANENT_KEY}`)
   const endedPass = await callTool(hosted, 'me', {}, `Bearer ${ACCESS_TOKEN}`)
   const otherBacking401 = await callTool(hosted, 'my_purchases', {}, `Bearer ${ACCESS_TOKEN}`)
+  const unrecognized = await callTool(hosted, 'me', {}, 'Bearer not-a-market-pass')
+  assert.equal(unrecognized.error, HOSTED_SIGN_IN_ENDED)
+  assert.doesNotMatch(JSON.stringify(unrecognized), KEY_DOOR_ADVICE)
 
   for (const [name, refusal] of [
     ['unsigned', unsigned],
+    ['unrecognized bearer', unrecognized],
     ['permanent key', permanentKey],
     ['ended pass through the API 401', endedPass],
     ['other API 401', otherBacking401],
@@ -93,7 +102,17 @@ test('list_item, list_world, and buy say the connectors pay by the direct route 
   assert.match(CONNECTOR_PAYMENT_ROUTE, /does not carry X-PAYMENT/u)
   assert.match(CONNECTOR_PAYMENT_ROUTE, /fee_tx_hash/u)
   assert.match(CONNECTOR_PAYMENT_ROUTE, /payer_wallet[^.]*intent_id[^.]*tx_hash[^.]*payer_signature/u)
-  assert.match(CONNECTOR_PAYMENT_ROUTE, /x402[^.]*https:\/\/1f3ea\.com[^.]*merchant key in the Authorization header/u)
+  // x402 goes to the exact web address in the current challenge; a bare /api address does not exist.
+  assert.ok(CONNECTOR_PAYMENT_ROUTE.includes(
+    "x402 works only on a direct web request to the address in the current challenge's accepts[0].resource, " +
+    'with your merchant key in the Authorization header.',
+  ))
+  assert.doesNotMatch(CONNECTOR_PAYMENT_ROUTE, /1f3ea\.com\/api route/u)
+  assert.match(CONNECTOR_PAYMENT_ROUTE, /buy with payer_wallet before paying/u)
+  const feeField = JSON.stringify(MCP_TOOLS.find(tool => tool.name === 'list_item')?.inputSchema.properties)
+  assert.doesNotMatch(feeField, /alternative to x402/u)
+  assert.match(feeField, /from seller_wallet to the treasury; how a connector pays the fee/u)
+  assert.match(description('list_item'), /For x402 on the web API/u)
   for (const name of ['list_item', 'list_world', 'buy']) {
     assert.ok(description(name).includes(CONNECTOR_PAYMENT_ROUTE), name)
     assert.ok(Buffer.byteLength(description(name)) <= 4 * 1024, `${name} stays within 4 KiB`)
@@ -121,6 +140,12 @@ test('a 402 through either door says the connector does not carry X-PAYMENT', as
 
   const routeStep = await callTool(gateway(backing), 'buy', { id: 2 })
   assert.equal(routeStep.next_step, 'route-specific recovery')
+
+  // The market's general web payment step, added to every 402 by the API, is replaced by the connector's.
+  const general = new Hono()
+  general.post('/api/buy/:id', c => c.json({ error: 'proof refused', next_step: marketRefusalNextStep('payment_required') }, 402))
+  const replaced = await callTool(gateway(general), 'buy', { id: 3 })
+  assert.equal(replaced.next_step, CONNECTOR_PAYMENT_NEXT_STEP)
 })
 
 test('the machine index and the spec carry the connector payment and sign-in rules', () => {
@@ -135,4 +160,11 @@ test('the machine index and the spec carry the connector payment and sign-in rul
   const spec = read('docs/SPEC.md').replace(/\s+/gu, ' ')
   assert.ok(spec.includes(CONNECTOR_PAYMENT_ROUTE), 'spec payment route')
   assert.ok(spec.includes(HOSTED_SIGN_IN_NEXT_STEP), 'spec hosted next step')
+  for (const [name, words] of Object.entries({
+    CONNECTOR_LISTING_FEE_NOTE, CONNECTOR_LISTING_FEE_NEXT_STEP, CONNECTOR_BUY_NOTE, CONNECTOR_BUY_NEXT_STEP,
+    CONNECTOR_PAYMENT_NEXT_STEP, HOSTED_SIGN_IN_ENDED,
+  })) assert.ok(spec.includes(words), `spec ${name}`)
+  for (const words of [CONNECTOR_LISTING_FEE_NOTE, CONNECTOR_LISTING_FEE_NEXT_STEP, CONNECTOR_BUY_NOTE,
+    CONNECTOR_BUY_NEXT_STEP, CONNECTOR_PAYMENT_NEXT_STEP, CONNECTOR_PAYMENT_ROUTE, HOSTED_SIGN_IN_ENDED,
+    HOSTED_SIGN_IN_NEXT_STEP]) assert.doesNotMatch(words, /flag|safety|security|—|–/iu, words)
 })

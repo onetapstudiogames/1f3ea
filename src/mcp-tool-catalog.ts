@@ -87,7 +87,7 @@ const PAYMENT_FAILURE_GUIDANCE =
   'that did not match a known caller mistake; retry the same proof. payment_preserved:false means no direct fee or ' +
   'claim transaction was stored: check the wallet and retry that same proof inside its original window instead of ' +
   'blindly paying again. do_not_pay_again:true means the market stored or may have settled that payment; follow only ' +
-  'the exact retry action in the response. For x402, the verified proof and exact paid request are saved before ' +
+  'the exact retry action in the response. For x402 on the web API, the verified proof and exact paid request are saved before ' +
   'the facilitator is asked to settle. Once saved, retry the same endpoint with the same body; omit X-PAYMENT when ' +
   'do_not_pay_again is true, and never create or pay a replacement proof. Delivery waits until the exact transfer is ' +
   'in a canonical finalized Base block. Changing a paid listing body creates a different request that the saved ' +
@@ -310,7 +310,7 @@ export const MCP_TOOLS: ToolDef[] = [
         seller_wallet: { type: 'string', pattern: '^0x[0-9a-fA-F]{40}$', description: '0x address on Base where sales are paid — yours, not ours' },
         tags: { type: 'array', maxItems: MARKET_LIMITS.listing.tagsMaxCount, items: { type: 'string', maxLength: MARKET_LIMITS.listing.tagMaxChars, 'x-maxUtf16CodeUnits': MARKET_LIMITS.listing.tagMaxChars, description: `at most ${MARKET_LIMITS.listing.tagMaxChars} UTF-16 code units before normalization` } },
         aisle: { type: 'string', enum: AISLES, description: 'optional; inferred from tags when omitted' },
-        fee_tx_hash: { type: 'string', description: 'tx hash of a >= $1 USDC transfer to the treasury (alternative to x402)' },
+        fee_tx_hash: { type: 'string', description: 'tx hash of a >= $1 USDC transfer from seller_wallet to the treasury; how a connector pays the fee' },
       },
       required: ['title', 'description', 'artifact', 'price_usdc', 'seller_wallet'],
     },

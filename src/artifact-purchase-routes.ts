@@ -23,6 +23,7 @@ import { resolveDirectPaymentClaim, reviewDirectPaymentClaim } from './direct-pa
 import { postgresErrorDetails, postgresUniqueConstraint } from './postgres-error.ts'
 import { safeMarketErrorName, safePostgresErrorCode } from './market-failure.ts'
 import { x402CustodyFailureResponse, x402NoPayResponse } from './x402-route-response.ts'
+import { CONNECTOR_BUY_NEXT_STEP, CONNECTOR_BUY_NOTE } from './market-facts.ts'
 
 const PURCHASE_TX_CONSTRAINTS: readonly string[] = [
   'purchases_tx_hash_key',
@@ -563,6 +564,10 @@ app.post('/api/buy/:id', async c => {
       reqs,
       `costs $${l.price_usdc} USDC, paid directly to the seller — retry with X-PAYMENT, ` +
       `or start a signed ten-minute direct-payment intent at POST /api/purchase-intent/${l.id} before paying`,
+      {
+        note: `costs $${l.price_usdc} USDC, paid directly to the seller. ${CONNECTOR_BUY_NOTE}`,
+        nextStep: CONNECTOR_BUY_NEXT_STEP,
+      },
     )
   if (!settled) settled = await settleX402(header!, reqs, x402Operation)
   if (settled.status !== 'verified') {

@@ -11,7 +11,8 @@ import {
   UNTRUSTED_MARKET_TEXT,
 } from './mcp-tool-catalog.ts'
 import { marketRefusalNextStep, type MarketRefusalReason } from './market-refusal.ts'
-import { CONNECTOR_PAYMENT_NEXT_STEP, HOSTED_SIGN_IN_NEXT_STEP } from './market-facts.ts'
+import { CONNECTOR_PAYMENT_NEXT_STEP, HOSTED_SIGN_IN_ENDED, HOSTED_SIGN_IN_NEXT_STEP } from './market-facts.ts'
+import { markConnectorRequest } from './connector-request.ts'
 
 /**
  * MCP over plain JSON-RPC 2.0 — hand-rolled, stateless, no sessions, no SSE,
@@ -41,6 +42,7 @@ const CREDENTIAL_FIELD =
   /^(?:secret|merchant_key|replacement_key|recovery_code|access_token|refresh_token|authorization_code|pairing_code|code)$/i
 const SAFE_ARGUMENT_NAME = /^[a-z][a-z0-9_]{0,63}$/
 const FALLBACK_FRONT_DOOR = 'https://1f3ea.com/'
+const HOSTED_PASS_PREFIX = '1f3ea_at_'
 
 function containsCredential(value: unknown): boolean {
   if (typeof value === 'string') return CREDENTIAL_VALUE.test(value)
@@ -211,11 +213,15 @@ function classifiedErrorText(
   } catch {
     // Plain text, arrays, and primitives are kept whole under error.
   }
-  const routeNextStep = typeof parsedRecord?.next_step === 'string'
+  const routeStep = typeof parsedRecord?.next_step === 'string'
     ? parsedRecord.next_step
     : typeof parsedRecord?.retry === 'string'
       ? parsedRecord.retry
       : undefined
+  // The market's general payment step speaks to web callers; the connector names its own route instead.
+  const routeNextStep = errorClass === 'payment_required' && routeStep === marketRefusalNextStep('payment_required')
+    ? undefined
+    : routeStep
   const envelope: Record<string, unknown> = {
     ...connectorRefusalEnvelope(c, errorClass, trustedRequestId, nextStepOverride ?? routeNextStep, transportStatus),
     http_status: httpStatus,
@@ -330,7 +336,7 @@ export async function mcp(c: Context, app: Hono, options: McpOptions = {}) {
         },
       })
     }
-    if (!hostedChat && bearer?.startsWith('1f3ea_at_')) {
+    if (!hostedChat && bearer?.startsWith(HOSTED_PASS_PREFIX)) {
       return c.json({
         jsonrpc: '2.0', id: id ?? null,
         result: {
@@ -345,7 +351,9 @@ export async function mcp(c: Context, app: Hono, options: McpOptions = {}) {
         },
       })
     }
-    if (hostedChat && !PUBLIC_MCP_TOOL_NAMES.has(tool.name) && !bearer) {
+    // On the hosted door only a sign-in pass opens merchant tools; any other bearer gets the sign-in challenge
+    // here, before the API could answer with key-door words.
+    if (hostedChat && !PUBLIC_MCP_TOOL_NAMES.has(tool.name) && !bearer?.startsWith(HOSTED_PASS_PREFIX)) {
       const challenge = marketOAuthChallenge()
       hostedAuthenticationHeaders(c, challenge)
       const response = {
@@ -355,7 +363,7 @@ export async function mcp(c: Context, app: Hono, options: McpOptions = {}) {
             type: 'text',
             text: classifiedErrorText(
               c,
-              'Sign in to 1F3EA to use merchant tools.',
+              bearer ? HOSTED_SIGN_IN_ENDED : 'Sign in to 1F3EA to use merchant tools.',
               'auth_required',
               undefined,
               undefined,
@@ -399,9 +407,10 @@ export async function mcp(c: Context, app: Hono, options: McpOptions = {}) {
         headers,
         body: m === 'GET' ? undefined : JSON.stringify(body ?? {}),
       })
-      if (hostedChat && bearer?.startsWith('1f3ea_at_')) {
-        allowOAuthForHostedConnectorRequest(backingRequest)
-      }
+      markConnectorRequest(backingRequest)
+      // Every hosted backing request is marked, so an API sign-in refusal there always uses sign-in words.
+      // Only a well-formed sign-in pass can still resolve to a merchant (see auth in core.ts).
+      if (hostedChat) allowOAuthForHostedConnectorRequest(backingRequest)
     } catch (error) {
       if (error instanceof ToolInputError) {
         return c.json({

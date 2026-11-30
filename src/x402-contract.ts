@@ -1,6 +1,7 @@
 import type { Context } from 'hono'
 import { NETWORK, USDC, toUnits } from './chain.ts'
 import { X402_PAYMENT_HEADER_MAX_BYTES } from './x402-proof.ts'
+import { isConnectorRequest } from './connector-request.ts'
 
 const TX_HASH_RE = /^0x[0-9a-fA-F]{64}$/
 
@@ -47,7 +48,18 @@ export function requirements(
   }
 }
 
-export function challenge402(c: Context, reqs: PaymentRequirements, note: string) {
+/** What a first challenge says to a connector caller, which cannot send X-PAYMENT. */
+export interface ConnectorChallengeWords {
+  note: string
+  nextStep: string
+}
+
+export function challenge402(
+  c: Context,
+  reqs: PaymentRequirements,
+  note: string,
+  connector?: ConnectorChallengeWords,
+) {
   const units = BigInt(reqs.maxAmountRequired)
   const safety = {
     network: 'Base',
@@ -59,12 +71,21 @@ export function challenge402(c: Context, reqs: PaymentRequirements, note: string
     verify_with: PAYMENT_VERIFICATION_SOURCE,
     warning: WALLET_HISTORY_WARNING,
   } as const
+  const payExactly =
+    `Pay exactly ${safety.amount_usdc} USDC on Base using contract ${safety.usdc_contract} to ${safety.recipient}.`
+  const verify = `Verify with ${safety.verify_with}. ${safety.warning}`
+  if (connector && isConnectorRequest(c.req.raw)) {
+    return c.json({
+      x402Version: 1,
+      error: `${connector.note} ${payExactly} ${verify}`,
+      next_step: connector.nextStep,
+      payment_safety: safety,
+      accepts: [reqs],
+    }, 402)
+  }
   return c.json({
     x402Version: 1,
-    error:
-      `${note} Pay exactly ${safety.amount_usdc} USDC on Base using contract ${safety.usdc_contract} ` +
-      `to ${safety.recipient}. Keep X-PAYMENT at or under ${safety.x_payment_max_bytes} bytes. ` +
-      `Verify with ${safety.verify_with}. ${safety.warning}`,
+    error: `${note} ${payExactly} Keep X-PAYMENT at or under ${safety.x_payment_max_bytes} bytes. ${verify}`,
     payment_safety: safety,
     accepts: [reqs],
   }, 402)

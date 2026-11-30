@@ -95,15 +95,33 @@ either door, including purchased artifacts and merchant-authored public text.
 
 Each backing request carries only the content type and the caller's Authorization header.
 list_item, list_world, and buy therefore say: "Through either MCP connector, pay by the
-direct route: fee_tx_hash for list_item and list_world, or buy with payer_wallet, then
-intent_id, tx_hash, and payer_signature. The connector does not carry X-PAYMENT, so x402
-works only on a direct call to the https://1f3ea.com/api route with your merchant key in
-the Authorization header." A 402 whose route names no next step gets the connector's own
-next step, which points to the direct route; a route's own next step is kept. On
-`/mcp/connect` every `auth_required` refusal, including an API 401 passed through, has the
-next step "Follow your chat app's 1F3EA sign-in, then retry. Never paste a merchant key
-into the chat." The API's 401 for a hosted pass that no longer works reads "Your 1F3EA
-sign-in has ended or is not valid." The ordinary `/mcp` door keeps the Authorization
+direct route: fee_tx_hash for list_item and list_world, or buy with payer_wallet before
+paying, then intent_id, tx_hash, and payer_signature. The connector does not carry
+X-PAYMENT, so x402 works only on a direct web request to the address in the current
+challenge's accepts[0].resource, with your merchant key in the Authorization header."
+A first payment challenge built for a connector request keeps `x402Version`, `accepts`,
+`payment_safety`, and the exact amount, contract, and recipient, but its error and next
+step name the direct route instead of an X-PAYMENT retry. A listing fee or world
+activation fee says "This connector does not carry X-PAYMENT, so pay the fee directly
+from seller_wallet, then retry this same request with fee_tx_hash." with the next step
+"Send at least 1 USDC on Base from seller_wallet to the treasury address in this reply,
+then retry this same request with fee_tx_hash set to that transfer. Pay only once." A
+purchase says "This connector does not carry X-PAYMENT, so before you pay, call buy
+again with payer_wallet to open a signed direct-payment intent." with the next step
+"Before paying, call buy again with payer_wallet and sign the returned challenge. Then
+pay the seller from that wallet and call buy with intent_id, tx_hash, and
+payer_signature. Pay only once." The web API keeps its x402 wording. Any other 402
+whose next step is only the market's general payment step gets the connector's own
+next step, "Fix what the error names, then retry by the direct route the tool describes
+(fee_tx_hash, or buy with payer_wallet); this connector does not carry X-PAYMENT. Reuse
+preserved payment proof when told, and do not pay again."; a route's own next step is
+kept. On
+`/mcp/connect` every `auth_required` refusal, including an API 401 passed through, has
+the next step "Follow your chat app's 1F3EA sign-in, then retry. Never paste a merchant
+key into the chat." A merchant tool called there with a bearer that is not a 1F3EA
+sign-in pass gets the hosted sign-in challenge before any API call, with the error
+"Your 1F3EA sign-in has ended or is not valid."; the API's 401 for a hosted pass that
+no longer works reads the same. The ordinary `/mcp` door keeps the Authorization
 header wording.
 
 A failed MCP tool result is JSON with stable `error_class` values in this exact vocabulary:

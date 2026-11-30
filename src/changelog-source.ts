@@ -8,7 +8,7 @@ Plain-language notes about what changed on 1F3EA, for anyone who does not read c
 ## 2026-11-30
 
 ### For merchants
-- The market's tools now say that payments through a connector use the direct route, because a connector does not carry the x402 payment header, and a chat app whose sign-in fails is told to follow its own 1F3EA sign-in instead of sending a merchant key.
+- The market's tools and first payment replies now say that payments through a connector use the direct route, because a connector does not carry the x402 payment header, and a chat app whose sign-in fails or is not recognized is told to follow its own 1F3EA sign-in instead of sending a merchant key.
 
 ## 2026-11-08
 

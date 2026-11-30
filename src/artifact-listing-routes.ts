@@ -30,7 +30,7 @@ import {
   type ListingFeeResolution,
 } from './listing-fee-payment.ts'
 import { x402CustodyFailureResponse, x402NoPayResponse } from './x402-route-response.ts'
-import { MARKET_LIMITS } from './market-facts.ts'
+import { CONNECTOR_LISTING_FEE_NEXT_STEP, CONNECTOR_LISTING_FEE_NOTE, MARKET_LIMITS } from './market-facts.ts'
 
 const DUPE_WINDOW_DAYS = MARKET_LIMITS.listing.duplicateWindowDays
 const FEE_TX_CONSTRAINTS: readonly string[] = [
@@ -351,7 +351,10 @@ app.post('/api/listing', async c => {
   if (!isSeed || x402Payment) {
     const reqs = x402Requirements
     if (!paymentHeader && !v.fee_tx_hash && !directFee && !x402Payment)
-      return challenge402(c, reqs, 'listing costs $1 USDC — pay via x402 (X-PAYMENT header) or include fee_tx_hash')
+      return challenge402(c, reqs, 'listing costs $1 USDC — pay via x402 (X-PAYMENT header) or include fee_tx_hash', {
+        note: `listing costs $1 USDC. ${CONNECTOR_LISTING_FEE_NOTE}`,
+        nextStep: CONNECTOR_LISTING_FEE_NEXT_STEP,
+      })
 
     if (paymentHeader && !x402Payment) {
       const settled = await settleX402(paymentHeader, reqs, x402Operation)
