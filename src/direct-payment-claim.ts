@@ -10,6 +10,12 @@ import {
   type DirectPaymentAttempt,
 } from './direct-payment-attempts.ts'
 import { verifyDirectPayment } from './pay.ts'
+import {
+  CLAIM_ORIGINAL_TX_RETRY,
+  CLAIM_SIGNATURE_RETRY,
+  CLAIM_SIGNATURE_RETRY_RECORDED,
+  CLAIM_TRANSFER_RETRY,
+} from './market-facts.ts'
 import { postgresErrorDetails } from './postgres-error.ts'
 
 export type DirectClaimIntent = DirectPurchaseIntent & DirectPaymentAttempt & {
@@ -88,6 +94,7 @@ export async function resolveDirectPaymentClaim(input: {
   if (intent.payment_status === 'payment_pending' && intent.payment_tx_hash !== canonical) {
     return doNotPay(409, {
       error: 'this purchase intent already stored a different transaction; retry with that original transaction; do not pay again',
+      retry: CLAIM_ORIGINAL_TX_RETRY,
     })
   }
 
@@ -101,8 +108,11 @@ export async function resolveDirectPaymentClaim(input: {
     purchaseIntentChallenge(intent), input.payerSignature, intent.payer_wallet,
   )
   if (signatureProof.status !== 'verified') {
+    // A wrong signature is fixed by signing again, never by a new intent or a new payment.
+    const invalidRetry = retrying ? CLAIM_SIGNATURE_RETRY_RECORDED : CLAIM_SIGNATURE_RETRY
     return response(signatureProof.status === 'invalid' ? 402 : 503, {
       error: signatureProof.reason,
+      ...(signatureProof.status === 'invalid' ? { retry: invalidRetry } : {}),
       ...(retrying ? { do_not_pay_again: true } : {}),
       ...(signatureProof.status === 'unavailable' && !retrying ? { payment_preserved: false } : {}),
     })
@@ -116,7 +126,7 @@ export async function resolveDirectPaymentClaim(input: {
     intent.payer_wallet,
   )
   if (direct.status === 'invalid') {
-    if (!retrying) return response(402, { error: direct.reason })
+    if (!retrying) return response(402, { error: direct.reason, retry: CLAIM_TRANSFER_RETRY })
     return reviewDirectPaymentClaim(intent.id, direct.reason, direct.finality)
   }
   if (direct.status === 'unavailable') {
@@ -134,7 +144,9 @@ export async function resolveDirectPaymentClaim(input: {
       intent, direct.blockTime, input.requestStartedAt,
     )
     if (firstWindowError) {
-      return response(firstWindowError.startsWith('payment') ? 402 : 409, { error: firstWindowError })
+      return firstWindowError.startsWith('payment')
+        ? response(402, { error: firstWindowError, retry: CLAIM_TRANSFER_RETRY })
+        : response(409, { error: firstWindowError })
     }
   }
 

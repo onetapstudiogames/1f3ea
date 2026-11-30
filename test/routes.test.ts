@@ -3193,6 +3193,8 @@ test('a signature that proves another wallet remains a caller-invalid 402 refusa
   assert.equal(response.status, 402)
   assert.deepEqual(routeRefusalFields(await response.json()), {
     error: 'payer_signature does not prove control of the expected payer wallet',
+    retry: 'Sign the exact purchase intent challenge with payer_wallet using personal_sign, then retry the claim ' +
+      'with the same intent_id and tx_hash and that payer_signature before expires_at.',
   })
 })
 
@@ -4692,7 +4694,8 @@ test('a first payment challenge through either MCP door names the direct route, 
       assert.equal(buy.next_step, connectorWords.CONNECTOR_BUY_NEXT_STEP, path)
       assert.doesNotMatch(String(buy.error), WEB_ONLY_PAYMENT_ADVICE, path)
       assert.match(String(buy.error), /buy again with payer_wallet/u, path)
-      assert.ok(String(buy.error).toLowerCase().includes(`Pay exactly 0.500000 USDC on Base using contract ${USDC} to ${SELLER}`.toLowerCase()), path)
+      assert.ok(String(buy.error).toLowerCase().includes(`Pay at least 0.500000 USDC on Base using contract ${USDC} to ${SELLER}`.toLowerCase()), path)
+      assert.match(String((buy.payment_safety as { verify_with: string }).verify_with), /read_listing with id 1/u, path)
       const buyAccepts = buy.accepts as Array<{ resource: string; payTo: string }>
       assert.equal(buyAccepts[0]!.resource, 'https://1f3ea.com/api/buy/1', path)
       assert.equal((buy.payment_safety as { recipient: string }).recipient, SELLER, path)
@@ -4703,7 +4706,7 @@ test('a first payment challenge through either MCP door names the direct route, 
       assert.equal(listing.next_step, connectorWords.CONNECTOR_LISTING_FEE_NEXT_STEP, path)
       assert.doesNotMatch(String(listing.error), WEB_ONLY_PAYMENT_ADVICE, path)
       assert.match(String(listing.error), /fee_tx_hash/u, path)
-      assert.ok(String(listing.error).toLowerCase().includes(`Pay exactly 1.000000 USDC on Base using contract ${USDC} to ${TREASURY}`.toLowerCase()), path)
+      assert.ok(String(listing.error).toLowerCase().includes(`Pay at least 1.000000 USDC on Base using contract ${USDC} to ${TREASURY}`.toLowerCase()), path)
       assert.equal((listing.accepts as Array<{ resource: string }>)[0]!.resource, 'https://1f3ea.com/api/listing', path)
 
       // A later 402 that carries only the market's general web step gets the connector's own step.
@@ -4728,7 +4731,8 @@ test('a first payment challenge through either MCP door names the direct route, 
       })
       assert.equal(claim.error_class, 'payment_required', path)
       assert.equal(claim.http_status, 402, path)
-      assert.equal(claim.next_step, connectorWords.CONNECTOR_PAYMENT_NEXT_STEP, path)
+      // A wrong signature is fixed by signing again, not by opening a new intent.
+      assert.equal(claim.next_step, connectorWords.CLAIM_SIGNATURE_RETRY, path)
     })
   }
 
@@ -4745,12 +4749,13 @@ test('a first payment challenge through either MCP door names the direct route, 
 
 test('the hosted door answers an unrecognized bearer with its own sign-in, before the API', async () => {
   await withHostedSignIn(async () => {
-    for (const bearer of ['not-a-market-pass', '1f3ea_xx_garbage']) {
+    for (const bearer of ['not-a-market-pass', '1f3ea_xx_garbage', `1f3ea_at_${'cd'.repeat(10)}`, `1f3ea_at_${'CD'.repeat(32)}`]) {
       reset()
       const response = await hostedDoor().request('/mcp/connect', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${bearer}` },
-        body: JSON.stringify({ jsonrpc: '2.0', id: 91, method: 'tools/call', params: { name: 'me', arguments: {} } }),
+        // An extra argument must not hide the sign-in challenge behind an argument refusal.
+        body: JSON.stringify({ jsonrpc: '2.0', id: 91, method: 'tools/call', params: { name: 'me', arguments: { surprise: 1 } } }),
       })
       assert.equal(response.status, 401, bearer)
       assert.match(String(response.headers.get('www-authenticate')), /^Bearer /u, bearer)

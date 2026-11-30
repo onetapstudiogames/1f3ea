@@ -1,6 +1,12 @@
 import { randomUUID } from 'node:crypto'
 import type { Context, Hono } from 'hono'
-import { allowOAuthForHostedConnectorRequest, anyCredentialShapeRe, SECRET_PREFIX } from './core.ts'
+import {
+  allowOAuthForHostedConnectorRequest,
+  anyCredentialShapeRe,
+  credentialPrefix,
+  credentialShapeRe,
+  SECRET_PREFIX,
+} from './core.ts'
 import { MARKET_OAUTH_SCOPE, marketOAuthChallenge, marketPublicOrigin } from './market-oauth-config.ts'
 import {
   MCP_TOOLS,
@@ -42,7 +48,9 @@ const CREDENTIAL_FIELD =
   /^(?:secret|merchant_key|replacement_key|recovery_code|access_token|refresh_token|authorization_code|pairing_code|code)$/i
 const SAFE_ARGUMENT_NAME = /^[a-z][a-z0-9_]{0,63}$/
 const FALLBACK_FRONT_DOOR = 'https://1f3ea.com/'
-const HOSTED_PASS_PREFIX = '1f3ea_at_'
+const HOSTED_PASS_PREFIX = credentialPrefix('access_token')
+// Only a pass of the exact sign-in shape reaches the API; anything else gets the sign-in challenge first.
+const HOSTED_PASS = credentialShapeRe('access_token')
 
 function containsCredential(value: unknown): boolean {
   if (typeof value === 'string') return CREDENTIAL_VALUE.test(value)
@@ -351,9 +359,9 @@ export async function mcp(c: Context, app: Hono, options: McpOptions = {}) {
         },
       })
     }
-    // On the hosted door only a sign-in pass opens merchant tools; any other bearer gets the sign-in challenge
-    // here, before the API could answer with key-door words.
-    if (hostedChat && !PUBLIC_MCP_TOOL_NAMES.has(tool.name) && !bearer?.startsWith(HOSTED_PASS_PREFIX)) {
+    // On the hosted door only a well-formed sign-in pass opens merchant tools. Any other bearer, including a
+    // truncated or malformed pass, gets the sign-in challenge here, before argument checks or key-door words.
+    if (hostedChat && !PUBLIC_MCP_TOOL_NAMES.has(tool.name) && !(bearer && HOSTED_PASS.test(bearer))) {
       const challenge = marketOAuthChallenge()
       hostedAuthenticationHeaders(c, challenge)
       const response = {

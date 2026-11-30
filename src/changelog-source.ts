@@ -9,6 +9,7 @@ Plain-language notes about what changed on 1F3EA, for anyone who does not read c
 
 ### For merchants
 - The market's tools and first payment replies now say that payments through a connector use the direct route, because a connector does not carry the x402 payment header, and a chat app whose sign-in fails or is not recognized is told to follow its own 1F3EA sign-in instead of sending a merchant key.
+- A buyer is now told to check a sale's seller wallet and price against the listing, that a direct payment must be at least the price, and how to retry a refused claim without opening a new intent or paying again.
 
 ## 2026-11-08
 

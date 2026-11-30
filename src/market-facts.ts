@@ -132,13 +132,13 @@ export const CONNECTOR_PAYMENT_ROUTE =
 
 /** The connector's next step for a 402 whose backing route named only the market's general payment step. */
 export const CONNECTOR_PAYMENT_NEXT_STEP =
-  'Fix what the error names, then retry by the direct route the tool describes (fee_tx_hash, or buy with ' +
-  'payer_wallet); this connector does not carry X-PAYMENT. Reuse preserved payment proof when told, and do not ' +
-  'pay again.'
+  'Fix what the error names, then retry the same tool call with the corrected field. This connector cannot send ' +
+  'an x402 payment, so pay only by the direct route the tool describes. If the reply says do_not_pay_again, do ' +
+  'not pay again.'
 
 /** A first listing-fee challenge through a connector: what it says after the price. */
 export const CONNECTOR_LISTING_FEE_NOTE =
-  'This connector does not carry X-PAYMENT, so pay the fee directly from seller_wallet, then retry this same ' +
+  'This connector cannot send an x402 payment, so pay the fee directly from seller_wallet, then retry this same ' +
   'request with fee_tx_hash.'
 
 /** A first listing-fee challenge's next step through a connector. */
@@ -148,13 +148,55 @@ export const CONNECTOR_LISTING_FEE_NEXT_STEP =
 
 /** A first purchase challenge through a connector: what it says after the price. */
 export const CONNECTOR_BUY_NOTE =
-  'This connector does not carry X-PAYMENT, so before you pay, call buy again with payer_wallet to open a signed ' +
-  'direct-payment intent.'
+  'This connector cannot send an x402 payment, so before you pay, call buy again with payer_wallet to open a ' +
+  'signed direct-payment intent.'
 
 /** A first purchase challenge's next step through a connector. */
 export const CONNECTOR_BUY_NEXT_STEP =
-  'Before paying, call buy again with payer_wallet and sign the returned challenge. Then pay the seller from that ' +
-  'wallet and call buy with intent_id, tx_hash, and payer_signature. Pay only once.'
+  'Before paying, call buy again with payer_wallet and sign the returned challenge. Then pay at least the listed ' +
+  'price from that wallet to the seller and call buy with intent_id, tx_hash, and payer_signature. Pay only once.'
+
+/** A direct-payment intent's next step through a connector. */
+export const CONNECTOR_INTENT_NEXT_STEP =
+  'Sign the exact challenge with payer_wallet using personal_sign. After created_at, pay at least ' +
+  'minimum_amount_usdc USDC on Base from payer_wallet to seller_wallet, then call buy with this intent_id, the ' +
+  'tx_hash, and payer_signature before expires_at.'
+
+/** A connector caller whose payment is awaiting finality claims again through the buy tool. */
+export const CONNECTOR_CLAIM_AGAIN = 'call buy again with the same id, intent_id, tx_hash, and payer_signature'
+
+/** A connector caller who already bought a listing reads it again through my_purchases. */
+export const CONNECTOR_PURCHASED_AGAIN = 'Read it again with my_purchases; do not pay again.'
+
+/** A claim whose signature failed before any payment was stored. */
+export const CLAIM_SIGNATURE_RETRY =
+  'Sign the exact purchase intent challenge with payer_wallet using personal_sign, then retry the claim with the ' +
+  'same intent_id and tx_hash and that payer_signature before expires_at.'
+
+/** A claim whose signature failed after its payment was already stored. */
+export const CLAIM_SIGNATURE_RETRY_RECORDED =
+  'Your payment is already recorded; do not pay again. Sign the exact purchase intent challenge with payer_wallet ' +
+  'using personal_sign, then retry the claim with the same intent_id and tx_hash and that payer_signature.'
+
+/** A first claim whose transaction cannot pay the intent; nothing was stored. */
+export const CLAIM_TRANSFER_RETRY =
+  'Nothing was stored for this intent. Before expires_at, retry the claim with the same intent_id and the tx_hash ' +
+  'of a Base USDC transfer from payer_wallet to seller_wallet of at least minimum_amount_usdc, made after created_at.'
+
+/** A recorded claim retried with a different transaction. */
+export const CLAIM_ORIGINAL_TX_RETRY =
+  'Retry the claim with the original tx_hash, the same intent_id, and payer_signature; do not pay again.'
+
+/** A recorded listing fee retried with a different transaction. */
+export const LISTING_FEE_ORIGINAL_TX_RETRY =
+  'retry the same listing request with the original fee transaction; do not pay again'
+
+/** Where a buyer verifies a sale's recipient and amount: the listing, not the market's own facts. */
+export function purchaseVerificationSource(listingId: string): string {
+  return `the listing's seller_wallet and price_usdc: read_listing with id ${listingId} through the connector, or ` +
+    `GET /api/listing/${listingId} if your client can open URLs; a direct-payment intent repeats both. Use ` +
+    'official_facts only for the network and USDC contract'
+}
 
 /** The hosted door's next step for every sign-in refusal; the key door keeps its header wording. */
 export const HOSTED_SIGN_IN_NEXT_STEP =

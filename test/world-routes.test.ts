@@ -3287,7 +3287,7 @@ test('a first world listing fee challenge through MCP names fee_tx_hash, not X-P
   assert.equal(challenge.next_step, CONNECTOR_LISTING_FEE_NEXT_STEP)
   assert.doesNotMatch(String(challenge.error), /pay via x402|Keep X-PAYMENT|Follow the accepts/u)
   assert.match(String(challenge.error), /fee_tx_hash/u)
-  assert.ok(String(challenge.error).toLowerCase().includes(`Pay exactly 1.000000 USDC on Base using contract ${USDC} to ${TREASURY}`.toLowerCase()))
+  assert.ok(String(challenge.error).toLowerCase().includes(`Pay at least 1.000000 USDC on Base using contract ${USDC} to ${TREASURY}`.toLowerCase()))
   assert.equal((challenge.accepts as Array<{ resource: string }>)[0]!.resource, 'https://1f3ea.com/api/world/listing')
 
   // The plain web API keeps its x402 wording.

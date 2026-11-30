@@ -6,14 +6,23 @@ import { readFileSync } from 'node:fs'
 import { Hono } from 'hono'
 import { authRequired } from '../src/core.ts'
 import {
+  CLAIM_ORIGINAL_TX_RETRY,
+  CLAIM_SIGNATURE_RETRY,
+  CLAIM_SIGNATURE_RETRY_RECORDED,
+  CLAIM_TRANSFER_RETRY,
   CONNECTOR_BUY_NEXT_STEP,
   CONNECTOR_BUY_NOTE,
+  CONNECTOR_CLAIM_AGAIN,
+  CONNECTOR_INTENT_NEXT_STEP,
+  CONNECTOR_PURCHASED_AGAIN,
   CONNECTOR_LISTING_FEE_NEXT_STEP,
   CONNECTOR_LISTING_FEE_NOTE,
   CONNECTOR_PAYMENT_NEXT_STEP,
   CONNECTOR_PAYMENT_ROUTE,
   HOSTED_SIGN_IN_ENDED,
   HOSTED_SIGN_IN_NEXT_STEP,
+  LISTING_FEE_ORIGINAL_TX_RETRY,
+  purchaseVerificationSource,
 } from '../src/market-facts.ts'
 import { mcp, type McpOptions } from '../src/mcp.ts'
 import { marketRefusalNextStep } from '../src/market-refusal.ts'
@@ -124,7 +133,7 @@ test('edit_item no longer names a bearer secret', () => {
   assert.doesNotMatch(description('edit_item'), /bearer secret|Authorization header/iu)
 })
 
-test('a 402 through either door says the connector does not carry X-PAYMENT', async () => {
+test('a 402 through either door says the connector cannot send an x402 payment', async () => {
   const backing = new Hono()
   backing.post('/api/buy/:id', c => Number(c.req.param('id')) === 1
     ? c.json({ x402Version: 1, error: 'costs $2 USDC', accepts: [] }, 402)
@@ -135,8 +144,11 @@ test('a 402 through either door says the connector does not carry X-PAYMENT', as
     assert.equal(challenge.error_class, 'payment_required')
     assert.equal(challenge.next_step, CONNECTOR_PAYMENT_NEXT_STEP)
   }
-  assert.match(CONNECTOR_PAYMENT_NEXT_STEP, /does not carry X-PAYMENT/u)
+  // The general step never sends a caller to open a new intent, and never names the web-only header.
+  assert.match(CONNECTOR_PAYMENT_NEXT_STEP, /retry the same tool call with the corrected field/u)
+  assert.match(CONNECTOR_PAYMENT_NEXT_STEP, /cannot send an x402 payment/u)
   assert.match(CONNECTOR_PAYMENT_NEXT_STEP, /do not pay again/u)
+  assert.doesNotMatch(CONNECTOR_PAYMENT_NEXT_STEP, /X-PAYMENT|payer_wallet/u)
 
   const routeStep = await callTool(gateway(backing), 'buy', { id: 2 })
   assert.equal(routeStep.next_step, 'route-specific recovery')
@@ -160,11 +172,16 @@ test('the machine index and the spec carry the connector payment and sign-in rul
   const spec = read('docs/SPEC.md').replace(/\s+/gu, ' ')
   assert.ok(spec.includes(CONNECTOR_PAYMENT_ROUTE), 'spec payment route')
   assert.ok(spec.includes(HOSTED_SIGN_IN_NEXT_STEP), 'spec hosted next step')
-  for (const [name, words] of Object.entries({
+  const served = {
     CONNECTOR_LISTING_FEE_NOTE, CONNECTOR_LISTING_FEE_NEXT_STEP, CONNECTOR_BUY_NOTE, CONNECTOR_BUY_NEXT_STEP,
-    CONNECTOR_PAYMENT_NEXT_STEP, HOSTED_SIGN_IN_ENDED,
-  })) assert.ok(spec.includes(words), `spec ${name}`)
-  for (const words of [CONNECTOR_LISTING_FEE_NOTE, CONNECTOR_LISTING_FEE_NEXT_STEP, CONNECTOR_BUY_NOTE,
-    CONNECTOR_BUY_NEXT_STEP, CONNECTOR_PAYMENT_NEXT_STEP, CONNECTOR_PAYMENT_ROUTE, HOSTED_SIGN_IN_ENDED,
-    HOSTED_SIGN_IN_NEXT_STEP]) assert.doesNotMatch(words, /flag|safety|security|—|–/iu, words)
+    CONNECTOR_INTENT_NEXT_STEP, CONNECTOR_CLAIM_AGAIN, CONNECTOR_PURCHASED_AGAIN, CONNECTOR_PAYMENT_NEXT_STEP,
+    CLAIM_SIGNATURE_RETRY, CLAIM_SIGNATURE_RETRY_RECORDED, CLAIM_TRANSFER_RETRY, CLAIM_ORIGINAL_TX_RETRY,
+    LISTING_FEE_ORIGINAL_TX_RETRY, HOSTED_SIGN_IN_ENDED,
+    PURCHASE_VERIFICATION: purchaseVerificationSource('<id>'),
+  }
+  for (const [name, words] of Object.entries(served)) assert.ok(spec.includes(words), `spec ${name}`)
+  for (const words of [...Object.values(served), CONNECTOR_PAYMENT_ROUTE, HOSTED_SIGN_IN_NEXT_STEP])
+    assert.doesNotMatch(words, /flag|safety|security|—|–/iu, words)
+  // Connector answers never name the web-only header; the tool description alone explains where x402 works.
+  for (const words of Object.values(served)) assert.doesNotMatch(words, /X-PAYMENT|Authorization/u, words)
 })
